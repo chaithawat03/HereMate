@@ -32,6 +32,8 @@
     "node": ">=22.13.0"
   },
   "overrides": {
-    "@grpc/grpc-js": "1.13.6"
+    "@grpc/grpc-js": "1.13.6",
+    "@expo/cli": "57.0.35",
+    "node-forge": "1.4.4"
   }
 }
