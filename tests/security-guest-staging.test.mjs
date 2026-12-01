@@ -9,86 +9,78 @@ const policy=JSON.parse(read('security/guest-staging-exception.json'));
 const legacy=JSON.parse(read('security/staging-exceptions.json'));
 const app=JSON.parse(read('app.json'));
 const eas=JSON.parse(read('eas.json'));
-const advisories=[
-  ['braces','GHSA-vfj7-8cjw-p6xm'],
-  ['node-forge','GHSA-86w9-cpqp-85rv']
-];
-function report(){
-  const v={};
-  for(const [name,id] of advisories)
-    v[name]={severity:'high',via:[{name,severity:'high',url:'https://github.com/advisories/'+id}]};
-  v.metro={severity:'high',via:['braces','node-forge']};
-  return {auditReportVersion:2,vulnerabilities:v,metadata:{vulnerabilities:{high:3,critical:0}}};
-}
-const evaluate=(r=report(),p=policy,date='2026-10-21',a=app,e=eas)=>
-  evaluateGuestAudit(r,p,new Date(date+'T12:00:00Z'),a,e);
+const report=()=>({
+  auditReportVersion:2,
+  vulnerabilities:{glob:{severity:'moderate',via:[]}},
+  metadata:{vulnerabilities:{moderate:1,high:0,critical:0}}
+});
+const evaluate=(r=report(),p=policy,now='2026-12-01T12:00:00Z',a=app,e=eas)=>
+  evaluateGuestAudit(r,p,new Date(now),a,e);
 
-test('Guest consent is exactly scoped, time bound and current source hashes match',()=>{
+test('Guest approval pins the exact mobile and backend dependency snapshots and scope',()=>{
   assert.doesNotThrow(()=>verifyGuestSnapshot(policy));
   assert.equal(policy.sourceScope,'anonymous-guest-google-friends-consent-staging-only');
-  assert.equal(policy.expiresOn,'2026-11-20');
-  const tampered=structuredClone(policy);
-  tampered.sourceHashes['App.tsx']='0'.repeat(40);
-  assert.throws(()=>verifyGuestSnapshot(tampered),/snapshot changed/);
+  assert.equal(policy.reapprovedOn,'2026-12-01');
+  assert.equal(policy.expiresOn,'2026-12-30');
+  assert.deepEqual(policy.allowed,[]);
+  for(const path of ['App.tsx','package-lock.json','backend/location-runtime/package-lock.json']){
+    const tampered=structuredClone(policy);
+    tampered.sourceHashes[path]='0'.repeat(40);
+    assert.throws(()=>verifyGuestSnapshot(tampered),/snapshot changed/);
+  }
+  const incomplete=structuredClone(policy);
+  delete incomplete.sourceHashes['backend/location-runtime/package-lock.json'];
+  assert.throws(()=>verifyGuestSnapshot(incomplete),/manifest/);
   assert.throws(()=>verifyGuestSnapshot({...policy,sourceScope:'all-users'}),/scope/);
 });
 
-test('old synthetic-only M0.1 manifest remains frozen, NOT relabeled',()=>{
+test('old synthetic-only M0.1 manifest remains frozen',()=>{
   assert.equal(legacy.sourceScope,'synthetic-data-only');
   assert.equal(legacy.expiresOn,'2026-11-20');
-  // M0.1 validation is still deliberately strict: changed App.tsx is not
-  // silently made to look like the old synthetic-only snapshot.
   assert.throws(()=>verifyM01Snapshot(legacy),/approved source changed/);
 });
 
-test('only the two inherited Expo advisories can be tolerated for Guest trial',()=>{
-  const result=evaluate();
-  assert.deepEqual(result.rootAdvisories,advisories.map(x=>x[1]).sort());
-  assert.equal(result.highAffectedPackages,3);
-});
-
-test('rejects any new high vulnerability or critical severity',()=>{
-  const r=report();
-  r.vulnerabilities.other={severity:'high',via:[{name:'other',severity:'high',url:'https://github.com/advisories/GHSA-zzzz-xxxx-1234'}]};
-  r.metadata.vulnerabilities.high++;
-  assert.throws(()=>evaluate(r),/unapproved HIGH/);
+test('approved Guest snapshots require an audit without High or Critical findings',()=>{
+  assert.deepEqual(evaluate(),{highAffectedPackages:0,rootAdvisories:[],expiresOn:'2026-12-30'});
+  const high=report();
+  high.vulnerabilities.braces={severity:'high',via:[{
+    name:'braces',severity:'high',url:'https://github.com/advisories/GHSA-vfj7-8cjw-p6xm'
+  }]};
+  assert.throws(()=>evaluate(high),/HIGH.*braces/);
   const critical=report();
-  critical.vulnerabilities.braces.severity='critical';
-  critical.metadata.vulnerabilities.high--;
-  critical.metadata.vulnerabilities.critical++;
-  assert.throws(()=>evaluate(critical),/critical package/);
+  critical.vulnerabilities['cross-spawn']={severity:'critical',via:[]};
+  assert.throws(()=>evaluate(critical),/critical.*cross-spawn/);
+  const inconsistent=report();
+  inconsistent.metadata.vulnerabilities.high=1;
+  assert.throws(()=>evaluate(inconsistent),/audit count/);
+  const conflicting=report();
+  conflicting.vulnerabilities.glob.via=[{severity:'high'}];
+  assert.throws(()=>evaluate(conflicting),/HIGH advisory.*glob/);
+  const unresolved=report();
+  unresolved.vulnerabilities.glob.via=['missing-package'];
+  assert.throws(()=>evaluate(unresolved),/unresolved.*missing-package/);
 });
 
 test('rejects production, guest disabled or unexpected demo profile changes',()=>{
   const prod=structuredClone(eas);prod.build.production={};
-  assert.throws(()=>evaluate(report(),policy,'2026-10-21',app,prod),/Guest build environment/);
+  assert.throws(()=>evaluate(report(),policy,undefined,app,prod),/Guest build environment/);
   const disabled=structuredClone(eas);
   disabled.build['android-guest-staging'].env.EXPO_PUBLIC_ENABLE_FIREBASE_GUEST='false';
-  assert.throws(()=>evaluate(report(),policy,'2026-10-21',app,disabled),/Guest build environment/);
-  const demo=structuredClone(eas);demo.build['android-preview'].env.EXPO_PUBLIC_ENABLE_FIREBASE_GUEST='true';
-  assert.throws(()=>evaluate(report(),policy,'2026-10-21',app,demo),/Demo profile/);
+  assert.throws(()=>evaluate(report(),policy,undefined,app,disabled),/Guest build environment/);
+  const demo=structuredClone(eas);
+  demo.build['android-preview'].env.EXPO_PUBLIC_ENABLE_GOOGLE_SIGNIN='true';
+  assert.throws(()=>evaluate(report(),policy,undefined,app,demo),/Demo profile/);
 });
 
-test('rejects expired approval, forged allowlist or missing audit data',()=>{
-  assert.throws(()=>evaluate(report(),policy,'2026-11-21'),/expired/);
-  assert.throws(()=>evaluate(report(),{...policy,allowed:[]}),/policy/);
+test('approval is bounded and rejects missing audit data or any advisory waiver',()=>{
+  assert.doesNotThrow(()=>evaluate(report(),policy,'2026-12-01T00:00:00Z'));
+  assert.doesNotThrow(()=>evaluate(report(),policy,'2026-12-30T23:59:59.999Z'));
+  assert.throws(()=>evaluate(report(),policy,'2026-11-30T23:59:59.999Z'),/not yet effective/);
+  assert.throws(()=>evaluate(report(),policy,'2026-12-31T00:00:00Z'),/expired/);
+  assert.throws(()=>evaluate(report(),policy,'invalid'),/invalid.*date/);
+  assert.throws(()=>evaluate(report(),{...policy,expiresOn:'2026-12-31'}),/policy/);
+  assert.throws(()=>evaluate(report(),{...policy,allowed:[{id:'GHSA-vfj7-8cjw-p6xm',package:'braces'}]}),/policy/);
   assert.throws(()=>evaluate({auditReportVersion:2,vulnerabilities:{}}),/unavailable/);
-});
-
-test('owner re-approval 2026-10-31 covers the current Expo build-tool advisories only',()=>{
-  assert.equal(policy.reapprovedOn,'2026-10-31');
-  assert.match(policy.reapprovalNote,/HereMate v2/);
-  const r=report();
-  r.vulnerabilities['node-forge'].via.push(
-    ...['GHSA-7wch-p9px-956x','GHSA-jc66-7q78-782g','GHSA-8hrf-8g6f-7xwp','GHSA-hqq3-7jhf-c5jx','GHSA-5x38-2vff-x55p']
-      .map(id=>({name:'node-forge',severity:'high',url:'https://github.com/advisories/'+id})));
-  r.vulnerabilities.zod={severity:'high',via:[{name:'zod',severity:'high',url:'https://github.com/advisories/GHSA-mrhx-c7xc-m3w5'}]};
-  r.metadata.vulnerabilities.high++;
-  const result=evaluate(r);
-  assert.deepEqual(result.rootAdvisories,['GHSA-5x38-2vff-x55p','GHSA-7wch-p9px-956x','GHSA-86w9-cpqp-85rv','GHSA-8hrf-8g6f-7xwp',
-    'GHSA-hqq3-7jhf-c5jx','GHSA-jc66-7q78-782g','GHSA-mrhx-c7xc-m3w5','GHSA-vfj7-8cjw-p6xm']);
-  // An approved ID attributed to a different package is still rejected.
-  const wrong=report();
-  wrong.vulnerabilities.braces.via=[{name:'braces',severity:'high',url:'https://github.com/advisories/GHSA-mrhx-c7xc-m3w5'}];
-  assert.throws(()=>evaluate(wrong),/unapproved HIGH/);
+  assert.throws(()=>evaluate({...report(),vulnerabilities:[]}),/unavailable/);
+  assert.throws(()=>evaluate({...report(),vulnerabilities:{bad:{}}}),/malformed/);
 });

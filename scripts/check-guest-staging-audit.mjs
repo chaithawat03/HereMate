@@ -1,26 +1,16 @@
 /**
- * Owner-approved, time-limited HereMate Android Staging TEST exception (approved 2026-10-22,
- * re-approved by the owner 2026-10-31 for HereMate v2: consented M2 sharing and the v2 Live
- * deadline-bound background sharing on Staging only). No Production.
- * Original M0.1 synthetic-only snapshot remains independently unchanged.
+ * Owner-approved HereMate Staging test snapshot renewed on 2026-12-01.
+ * The renewal requires zero High or Critical findings within the existing Guest test scope.
  */
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 
 const error=message=>{throw Error('GUEST STAGING AUDIT BLOCKED: '+message);};
-const approvedRoot=new Map([
-  ['GHSA-vfj7-8cjw-p6xm','braces'],
-  ['GHSA-86w9-cpqp-85rv','node-forge'],
-  // Owner re-approval 2026-10-31: Expo build tooling (@expo/cli), present before and after v2.
-  ['GHSA-7wch-p9px-956x','node-forge'],
-  ['GHSA-jc66-7q78-782g','node-forge'],
-  ['GHSA-8hrf-8g6f-7xwp','node-forge'],
-  ['GHSA-hqq3-7jhf-c5jx','node-forge'],
-  ['GHSA-5x38-2vff-x55p','node-forge'],
-  ['GHSA-mrhx-c7xc-m3w5','zod']
-]);
+const renewedOn='2026-12-01';
+const expiresOn='2026-12-30';
 const requiredFiles=[
   'App.tsx','app.json','.gitignore','.easignore','eas.json','package.json','package-lock.json',
+  'backend/location-runtime/package.json','backend/location-runtime/package-lock.json',
   'src/auth/firebaseGuest.ts','src/auth/GuestAuthGate.tsx',
   'src/auth/googleAccountFlow.ts','src/auth/googleAccountFirebase.ts',
   'src/auth/nativeGoogleSignIn.ts','src/auth/nativeGoogleSignIn.android.ts',
@@ -34,13 +24,20 @@ const requiredFiles=[
   'firebase/firestore.rules','.github/workflows/staging-eas-build.yml',
   'scripts/verify-release.mjs'
 ].sort();
-export function verifyGuestSnapshot(policy,root=new URL('../',import.meta.url)){
+
+function verifyGuestPolicy(policy){
   if(policy?.environment!=='staging' ||
      policy?.sourceScope!=='anonymous-guest-google-friends-consent-staging-only' ||
      policy?.approvedOn!=='2026-10-22' ||
-     policy?.expiresOn!=='2026-11-20' ||
-     policy?.trackingIssue!=='https://github.com/chaithawat03/HereMate/issues/12')
-     error('missing explicit owner-approved Guest-only scope and expiry');
+     policy?.reapprovedOn!==renewedOn ||
+     policy?.expiresOn!==expiresOn ||
+     policy?.trackingIssue!=='https://github.com/chaithawat03/HereMate/issues/12' ||
+     !Array.isArray(policy.allowed) || policy.allowed.length!==0)
+     error('missing explicit owner-approved Guest-only scope, dates or zero-advisory policy');
+}
+
+export function verifyGuestSnapshot(policy,root=new URL('../',import.meta.url)){
+  verifyGuestPolicy(policy);
   if(Object.keys(policy.sourceHashes||{}).sort().join('|')!==requiredFiles.join('|'))
      error('exact Guest source manifest missing or unexpected');
   for(const path of requiredFiles){
@@ -50,21 +47,15 @@ export function verifyGuestSnapshot(policy,root=new URL('../',import.meta.url)){
   }
 }
 export function evaluateGuestAudit(report,policy,now,app,eas){
-  if(report?.auditReportVersion!==2||!report.vulnerabilities||!report.metadata?.vulnerabilities||report.error)
+  if(report?.auditReportVersion!==2 || !report.vulnerabilities ||
+     typeof report.vulnerabilities!=='object' || Array.isArray(report.vulnerabilities) ||
+     !report.metadata?.vulnerabilities || report.error)
     error('npm audit v2 unavailable/invalid');
-  if(policy?.environment!=='staging' ||
-    policy?.sourceScope!=='anonymous-guest-google-friends-consent-staging-only' ||
-    policy?.expiresOn!=='2026-11-20' ||
-    !Array.isArray(policy.allowed)||policy.allowed.length!==approvedRoot.size)
-    error('not the approved Guest-only policy');
-  for(const entry of policy.allowed){
-    if(approvedRoot.get(entry.id)!==entry.package ||
-       typeof entry.reason!=='string' || entry.reason.length<24)
-      error('unapproved root advisory');
-  }
-  if(new Set(policy.allowed.map(x=>x.id)).size!==approvedRoot.size)error('duplicate or missing advisories');
-  if(now.getTime()>new Date(policy.expiresOn+'T23:59:59.999Z').getTime())
-    error('Guest trial approval expired');
+  verifyGuestPolicy(policy);
+  const time=now.getTime();
+  if(!Number.isFinite(time)) error('invalid audit date');
+  if(time<Date.parse(renewedOn+'T00:00:00.000Z')) error('Guest trial approval not yet effective');
+  if(time>Date.parse(expiresOn+'T23:59:59.999Z')) error('Guest trial approval expired');
   const exp=app?.expo;
   const guest=eas?.build?.['android-guest-staging'];
   if(exp?.owner!=='smartyyys-team'||exp?.slug!=='heremate' ||
@@ -89,32 +80,22 @@ export function evaluateGuestAudit(report,policy,now,app,eas){
      eas?.build?.['ios-guest-simulator']?.env?.EXPO_PUBLIC_ENABLE_GOOGLE_SIGNIN!==undefined ||
      !eas?.build?.['ios-guest-simulator']?.ios?.simulator)
       error('Guest build environment or original Demo profile mismatch');
-  let roots=new Set();
-  function collect(name,seen=new Set()){
-    if(seen.has(name))return [];
-    const v=report.vulnerabilities[name];
-    if(!v||!Array.isArray(v.via))error('unresolved package path: '+name);
-    const found=[];
-    for(const x of v.via){
-      if(typeof x==='string')found.push(...collect(x,new Set([...seen,name])));
-      else if(x&&typeof x==='object' && x.severity==='critical')error('critical advisory in '+name);
-      else if(x&&typeof x==='object' && x.severity==='high'){
-        const id=/^https:\/\/github\.com\/advisories\/(GHSA-[a-z0-9-]+)$/.exec(x.url||'')?.[1];
-        if(!id||approvedRoot.get(id)!==(x.name||name))error('new/unapproved HIGH in '+name);
-        found.push(id);
-      }else if(!x||typeof x!=='object'||typeof x.severity!=='string')error('malformed advisory');
+  for(const [name,v] of Object.entries(report.vulnerabilities)){
+    if(v?.severity==='critical') error('critical package '+name);
+    if(v?.severity==='high') error('HIGH package '+name);
+    if(!['info','low','moderate'].includes(v?.severity) || !Array.isArray(v.via))
+      error('malformed advisory record for '+name);
+    for(const advisory of v.via){
+      if(typeof advisory==='string'){
+        if(!Object.hasOwn(report.vulnerabilities,advisory)) error('unresolved advisory package '+advisory);
+        continue;
+      }
+      if(advisory?.severity==='critical') error('critical advisory in '+name);
+      if(advisory?.severity==='high') error('HIGH advisory in '+name);
+      if(!['info','low','moderate'].includes(advisory?.severity)) error('malformed advisory in '+name);
     }
-    return found;
   }
-  const high=Object.entries(report.vulnerabilities).filter(([,v])=>['high','critical'].includes(v.severity));
-  for(const [name,v] of high){
-    if(v.severity==='critical')error('critical package '+name);
-    const traced=collect(name);
-    if(!traced.length)error('unknown high root: '+name);
-    traced.forEach(x=>roots.add(x));
-  }
-  if(Number(report.metadata.vulnerabilities.high)!==high.length ||
-     Number(report.metadata.vulnerabilities.critical)!==0)
+  if(report.metadata.vulnerabilities.high!==0 || report.metadata.vulnerabilities.critical!==0)
       error('npm audit count mismatch');
-  return {highAffectedPackages:high.length,rootAdvisories:[...roots].sort(),expiresOn:policy.expiresOn};
+  return {highAffectedPackages:0,rootAdvisories:[],expiresOn};
 }
