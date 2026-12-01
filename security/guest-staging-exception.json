@@ -2,55 +2,14 @@
   "environment": "staging",
   "sourceScope": "anonymous-guest-google-friends-consent-staging-only",
   "approvedOn": "2026-10-22",
-  "expiresOn": "2026-11-20",
+  "expiresOn": "2026-12-30",
   "trackingIssue": "https://github.com/chaithawat03/HereMate/issues/12",
-  "allowed": [
-    {
-      "id": "GHSA-vfj7-8cjw-p6xm",
-      "package": "braces",
-      "reason": "Owner-authorized Android Staging Guest/Google and M1 private friend requests with per-member future consent default OFF. No live GPS sharing, phone credentials, member directory or Production."
-    },
-    {
-      "id": "GHSA-86w9-cpqp-85rv",
-      "package": "node-forge",
-      "reason": "Time-limited inherited Expo signing High for Staging Android M1 friends trial only; no production or location publishing."
-    },
-    {
-      "id": "GHSA-mrhx-c7xc-m3w5",
-      "package": "zod",
-      "reason": "Owner re-approved 2026-10-31: inherited via Expo build tooling (@expo/cli), present before HereMate v2; Staging test builds only, no Production."
-    },
-    {
-      "id": "GHSA-7wch-p9px-956x",
-      "package": "node-forge",
-      "reason": "Owner re-approved 2026-10-31: node-forge 1.4.0 inherited via Expo build tooling, present before HereMate v2; Staging test builds only, no Production."
-    },
-    {
-      "id": "GHSA-jc66-7q78-782g",
-      "package": "node-forge",
-      "reason": "Owner re-approved 2026-10-31: node-forge 1.4.0 inherited via Expo build tooling, present before HereMate v2; Staging test builds only, no Production."
-    },
-    {
-      "id": "GHSA-8hrf-8g6f-7xwp",
-      "package": "node-forge",
-      "reason": "Owner re-approved 2026-10-31: node-forge 1.4.0 inherited via Expo build tooling, present before HereMate v2; Staging test builds only, no Production."
-    },
-    {
-      "id": "GHSA-hqq3-7jhf-c5jx",
-      "package": "node-forge",
-      "reason": "Owner re-approved 2026-10-31: node-forge 1.4.0 inherited via Expo build tooling, present before HereMate v2; Staging test builds only, no Production."
-    },
-    {
-      "id": "GHSA-5x38-2vff-x55p",
-      "package": "node-forge",
-      "reason": "Owner re-approved 2026-10-31: node-forge 1.4.0 inherited via Expo build tooling, present before HereMate v2; Staging test builds only, no Production."
-    }
-  ],
+  "allowed": [],
   "sourceHashes": {
     "App.tsx": "383a7f95f7702ba491914c01f8d977025cef2368",
     "eas.json": "d156a37fddab3e085cde88856e033457c3fd855a",
-    "package.json": "441f0559e5e336085dfc2d1e6163c06f0660d142",
-    "package-lock.json": "46ec37efcf15260216d7b2886a17ebce1f628ddf",
+    "package.json": "f85c65b2578fe8396e8b7bc4c8a371ed1bc31dca",
+    "package-lock.json": "deb22668a921ca1437ba7cb95c8e4cfcc33bfcf8",
     "src/auth/firebaseGuest.ts": "3e6b8656b79b17c419cbd12041b9aa17bea3b4f4",
     "src/auth/GuestAuthGate.tsx": "8c22f95d060290f6b5a0a3850d7ec49763f3d5cd",
     "src/config/firebaseStaging.ts": "cb9bc13e938e0066c1903488a912ea644545fcbf",
@@ -77,8 +36,10 @@
     "src/ui/PreferencesProvider.tsx": "63d327badafb42382b3a04d5403fdd87299c0968",
     "src/friends/friendModel.ts": "4405b641fddc88524f620e2f0a93a4e1c026c710",
     "src/friends/firestoreFriends.ts": "8f2c94ec80c14a9d09d3996fec40691a72efae5f",
-    "src/friends/FriendsPanel.tsx": "36b2842daa3eb159ea9ac4e741c20b9a1c46afee"
+    "src/friends/FriendsPanel.tsx": "36b2842daa3eb159ea9ac4e741c20b9a1c46afee",
+    "backend/location-runtime/package.json": "460d6fd68ed9fb96d1c43db6890fda358b6fa81a",
+    "backend/location-runtime/package-lock.json": "b7b9688d0f21be4a2ac782977b7bd83a093bc1c7"
   },
-  "reapprovedOn": "2026-10-31",
-  "reapprovalNote": "Owner re-approved in chat on 2026-10-31 after HereMate v2 (PR #119): updated source hashes (owner workflow pause; v2 dependencies @maplibre/maplibre-react-native, expo-task-manager, @types/geojson) and the current Expo build-tool HIGH advisories. Scope now includes consented M2 sharing and v2 Live deadline-bound (max 8 h) background sharing on Staging. Production remains unauthorized. Expiry unchanged."
+  "reapprovedOn": "2026-12-01",
+  "reapprovalNote": "Owner approved the audited dependency snapshot in chat on 2026-12-01 (Asia/Bangkok) for the existing zero-cost HereMate Staging test scope only. PR #123 dependency commit ab7ef6a and the independently audited isolated-runtime lockfile patch af8e730 are pinned here. Strict npm audits on 2026-12-01 found zero High or Critical findings for both dependency trees. Mobile had five Moderate findings. The isolated runtime had six Moderate and one Low finding. This approval permits zero High or Critical findings and waives zero advisories. The existing consent and deadline controls, reviewed-build requirements, and original M0.1 synthetic-only policy still apply."
 }

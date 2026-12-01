@@ -65,27 +65,37 @@ export function evaluateAudit(report, policy, now, app, eas) {
   return { highPackages:highPackages.length, advisories:[...roots].sort(), expiresOn:policy.expiresOn };
 }
 
-function run() {
-  const policy = JSON.parse(readFileSync(new URL('../security/staging-exceptions.json',import.meta.url),'utf8'));
-  const app = JSON.parse(readFileSync(new URL('../app.json',import.meta.url),'utf8'));
-  const eas = JSON.parse(readFileSync(new URL('../eas.json',import.meta.url),'utf8'));
-  const guest = Boolean(eas?.build?.['android-guest-staging']);
-  // Preserve original M0.1 snapshot and allowlist for synthetic Demo builds.
-  // Guest builds use a SEPARATE explicitly accepted narrow risk policy.
-  const guestPolicy = guest ? JSON.parse(readFileSync(new URL('../security/guest-staging-exception.json',import.meta.url),'utf8')) : null;
-  if(guest)verifyGuestSnapshot(guestPolicy);
-  else verifyM01Snapshot(policy);
+function readNpmAudit(options=[]) {
   let raw;
   try {
-    raw = execFileSync('npm',['audit','--omit=dev','--audit-level=high','--json'],{encoding:'utf8',maxBuffer:24*1024*1024});
+    raw = execFileSync('npm',['audit',...options,'--package-lock-only','--omit=dev','--audit-level=high','--json'],
+      {cwd:fileURLToPath(new URL('../',import.meta.url)),encoding:'utf8',maxBuffer:24*1024*1024});
   } catch(e) {
     if (e.status !== 1 || !String(e.stdout||'').trim()) throw e;
     raw = e.stdout;
   }
-  const result=guest ? evaluateGuestAudit(JSON.parse(raw),guestPolicy,new Date(),app,eas) : evaluateAudit(JSON.parse(raw),policy,new Date(),app,eas);
-  const summary = 'STAGING ONLY '+(guest?'ANONYMOUS GUEST TRIAL':'SYNTHETIC DEMO')+': '+(guest?result.highAffectedPackages:result.highPackages)+' High-affected dependency records. Accepted root advisories: '+((guest?result.rootAdvisories:result.advisories).join(', ')||'none')+'. Expires: '+result.expiresOn+'. NOT PATCHED; STAGING ONLY (owner re-approved 2026-10-31 for consented sharing incl. v2 deadline-bound background sharing); PRODUCTION NOT AUTHORIZED.';
+  return JSON.parse(raw);
+}
+
+function run() {
+  const app = JSON.parse(readFileSync(new URL('../app.json',import.meta.url),'utf8'));
+  const eas = JSON.parse(readFileSync(new URL('../eas.json',import.meta.url),'utf8'));
+  const now = new Date();
+  let summary;
+  if(eas?.build?.['android-guest-staging']) {
+    const policy = JSON.parse(readFileSync(new URL('../security/guest-staging-exception.json',import.meta.url),'utf8'));
+    verifyGuestSnapshot(policy);
+    const mobile = evaluateGuestAudit(readNpmAudit(),policy,now,app,eas);
+    evaluateGuestAudit(readNpmAudit(['--prefix','backend/location-runtime']),policy,now,app,eas);
+    summary = 'STAGING ONLY ANONYMOUS GUEST TRIAL: mobile and isolated runtime audits have zero High or Critical findings. Approved snapshot expires '+mobile.expiresOn+' UTC.';
+  } else {
+    const policy = JSON.parse(readFileSync(new URL('../security/staging-exceptions.json',import.meta.url),'utf8'));
+    verifyM01Snapshot(policy);
+    const result = evaluateAudit(readNpmAudit(),policy,now,app,eas);
+    summary = 'STAGING ONLY SYNTHETIC DEMO: '+result.highPackages+' High-affected dependency records. Accepted root advisories: '+(result.advisories.join(', ')||'none')+'. Expires: '+result.expiresOn+'.';
+  }
   console.log(summary);
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY,'\n### Staging-only Security Exception\n'+summary+'\n');
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY,'\n### Staging-only dependency audit\n'+summary+'\n');
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try { run(); } catch(e) { console.error(e.message);process.exitCode=1; }
